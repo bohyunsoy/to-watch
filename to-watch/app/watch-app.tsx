@@ -57,8 +57,9 @@ type Sheet =
   | { kind: 'goal' }
   | { kind: 'live' }
   | { kind: 'delete'; cloud: boolean }
+const alreadySeenReason = '이미 본 영화예요.'
 const reasons = [
-  '이미 본 영화예요.',
+  alreadySeenReason,
   '취향에 맞지 않아요.',
   '지금 보고 싶지 않아요.',
   '러닝타임이 너무 길어요.',
@@ -252,6 +253,7 @@ export default function WatchApp({ seed }: { seed: State }) {
     [pushBusy, setPushBusy] = useState(false)
   const [unavailable, setUnavailable] = useState<number[]>([])
   const busy = useRef(false)
+  const [replacingMovieId, setReplacingMovieId] = useState<number | null>(null)
   const reduced = useReducedMotion()
   const plan = data.plans[key],
     oldKey = previousMonth(key),
@@ -347,7 +349,9 @@ export default function WatchApp({ seed }: { seed: State }) {
   useEffect(() => {
     if (!online) return
     const controller = new AbortController()
-    appFetch('/api/providers?region=' + encodeURIComponent(pref.region), { signal: controller.signal })
+    appFetch('/api/providers?region=' + encodeURIComponent(pref.region), {
+      signal: controller.signal,
+    })
       .then((res) => (res.ok ? res.json() : null))
       .then((result) => {
         if (result) {
@@ -515,7 +519,14 @@ export default function WatchApp({ seed }: { seed: State }) {
       body: JSON.stringify({
         pref: forPref,
         count,
-        excluded,
+        excluded: [
+          ...new Set([
+            ...excluded,
+            ...Object.keys(feedback)
+              .filter((id) => feedback[Number(id)] === alreadySeenReason)
+              .map(Number),
+          ]),
+        ],
         wish: data.wish.map((m) => m.id),
         feedback,
         history: history.slice(-80),
@@ -576,16 +587,8 @@ export default function WatchApp({ seed }: { seed: State }) {
               !previous.watched[movie.id] && !latest.wish.some((wish) => wish.id === movie.id),
           )
           .map((movie) => movie.id) ?? []
-      const excluded = latest.sample
-        ? []
-        : [
-            ...history.map((h) => h.movie.id),
-            ...skipPrior,
-            ...Object.keys(latest.feedback)
-              .filter((id) => latest.feedback[Number(id)] === reasons[0])
-              .map(Number),
-          ]
-      const result = await request(pref.goal, excluded, pref)
+      const excluded = latest.sample ? [] : [...history.map((h) => h.movie.id), ...skipPrior]
+      const result = await request(pref.goal, excluded, pref, latest.feedback)
       const persistPlan = () => {
         const stored = readState() ?? latest
         if (stored.started && stored.plans[key]) return stored
@@ -629,57 +632,62 @@ export default function WatchApp({ seed }: { seed: State }) {
       setStage(null)
     }
   }
-  async function replacement(movie: Movie, planKey: string) {
-    if (busy.current || !reason) return
+  async function replacement(movie: Movie, planKey: string, immediate = false) {
+    const replacementReason = immediate ? alreadySeenReason : reason
+    if (busy.current || !replacementReason) return
     const base = data.plans[planKey]
     if (!base || planKey !== key || base.watched[movie.id]) return
     busy.current = true
+    if (immediate) setReplacingMovieId(movie.id)
     setError('')
     setStage(0)
     try {
       const result = await request(
-        3,
-        [
-          ...history.map((h) => h.movie.id),
-          ...base.movies.map((m) => m.id),
-          ...Object.keys(data.feedback)
-            .filter((id) => data.feedback[Number(id)] === reasons[0])
-            .map(Number),
-        ],
+        immediate ? 1 : 3,
+        [...history.map((h) => h.movie.id), ...base.movies.map((m) => m.id)],
         data.pref,
-        { ...data.feedback, [movie.id]: reason },
+        { ...data.feedback, [movie.id]: replacementReason },
       )
       if (result.demo !== base.demo)
         throw Error('목록과 추천의 데이터 모드가 달라요. 설정에서 새 목록을 시작해주세요.')
-      setAlternates(result.movies)
-      if (!result.movies.length) setError('교체할 수 있는 영화가 없어요.')
+      if (!result.movies.length) throw Error('교체할 수 있는 영화가 없어요.')
+      if (immediate) replace(movie, result.movies[0], planKey, replacementReason)
+      else setAlternates(result.movies)
     } catch (e) {
       setError(e instanceof Error ? e.message : '교체 후보를 불러오지 못했어요.')
     } finally {
       busy.current = false
+      setReplacingMovieId(null)
       setStage(null)
     }
   }
-  function replace(movie: Movie, choice: Movie, planKey: string) {
-    const base = data.plans[planKey]
-    if (
-      !base ||
-      planKey !== key ||
-      base.watched[movie.id] ||
-      base.movies.some((m) => m.id === choice.id)
-    )
-      return
-    setData({
-      ...data,
-      feedback: { ...data.feedback, [movie.id]: reason },
-      plans: {
-        ...data.plans,
-        [planKey]: { ...base, movies: base.movies.map((m) => (m.id === movie.id ? choice : m)) },
-      },
+  function replace(movie: Movie, choice: Movie, planKey: string, replacementReason = reason) {
+    if (planKey !== monthKey()) return
+    setData((current) => {
+      const base = current.plans[planKey]
+      if (
+        !base ||
+        base.watched[movie.id] ||
+        !base.movies.some((m) => m.id === movie.id) ||
+        base.movies.some((m) => m.id === choice.id)
+      )
+        return current
+      return {
+        ...current,
+        feedback: { ...current.feedback, [movie.id]: replacementReason },
+        plans: {
+          ...current.plans,
+          [planKey]: { ...base, movies: base.movies.map((m) => (m.id === movie.id ? choice : m)) },
+        },
+      }
     })
     setUnavailable((ids) => ids.filter((id) => id !== movie.id))
     setSheet(null)
-    setNotice('이번 달 목록을 업데이트했어요.')
+    setNotice(
+      replacementReason === alreadySeenReason
+        ? '이미 본 영화를 새로운 영화로 바꿨어요.'
+        : '이번 달 목록을 업데이트했어요.',
+    )
   }
   function beginReplace(movie: Movie, planKey: string) {
     setSheet({ kind: 'replace', movie, key: planKey })
@@ -1146,7 +1154,7 @@ export default function WatchApp({ seed }: { seed: State }) {
                         return (
                           <motion.div
                             layout={reduced ? false : 'position'}
-                            className={'movie-row' + (watched ? ' watched' : '')}
+                            className={'movie-row' + (watched ? ' watched' : ' has-seen-action')}
                             key={movie.id}
                           >
                             <button
@@ -1194,11 +1202,22 @@ export default function WatchApp({ seed }: { seed: State }) {
                                 {watched && <Check size={16} strokeWidth={2.4} />}
                               </motion.span>
                             </button>
+                            {!watched && (
+                              <button
+                                className="already-seen"
+                                aria-label={movie.title + ' · 이미 본 영화'}
+                                disabled={stage !== null}
+                                onClick={() => void replacement(movie, key, true)}
+                              >
+                                {replacingMovieId === movie.id ? '교체 중…' : '이미 본 영화'}
+                              </button>
+                            )}
                           </motion.div>
                         )
                       })}
                     </div>
                   )}
+                  {!sheet && sheetError}
                   {plan && plan.movies.length > 0 && plan.movies.length < target && (
                     <p className="notice-inline">
                       <Info size={15} /> 목표보다 {target - plan.movies.length}편 부족해요. 확인

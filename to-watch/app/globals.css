@@ -1554,3 +1554,23 @@ input[type='checkbox'] {
   border-top: 1px solid var(--line);
   padding: 4px 0;
 }
+
+.movie-row.has-seen-action {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px 44px;
+}
+.already-seen {
+  justify-self: start;
+  margin-left: 56px;
+  min-height: 44px;
+  padding: 0 6px;
+  color: #595959;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 680px) {
+  .already-seen {
+    margin-left: 51px;
+  }
+}

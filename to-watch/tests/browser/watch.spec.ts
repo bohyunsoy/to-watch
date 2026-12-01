@@ -190,3 +190,52 @@ test('a new Seoul month preserves the recap and requires a new list', async ({ p
   await navigation(page, 390, 'Archive').click()
   await expect(page.locator('.poster-tile')).toHaveCount(1)
 })
+
+test('이미 본 영화 replaces only that title and keeps it out of later picks', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 })
+  await page.goto('/')
+  const checks = page.getByRole('checkbox')
+  const originalNames = await checks.evaluateAll((rows) =>
+    rows.map((row) => row.getAttribute('aria-label')),
+  )
+  const watchedCount = await page.getByRole('checkbox', { checked: true }).count()
+  const alreadySeen = page.getByRole('button', { name: 'Perfect Days · 이미 본 영화', exact: true })
+  await page.route(
+    '/api/recommend',
+    (route) =>
+      route.fulfill({
+        contentType: 'application/x-ndjson',
+        body: JSON.stringify({ demo: true, movies: [] }) + '\n',
+      }),
+    { times: 1 },
+  )
+  await alreadySeen.click()
+  await expect(page.getByText('교체할 수 있는 영화가 없어요.')).toBeVisible()
+  await expect(alreadySeen).toBeEnabled()
+
+  await alreadySeen.click()
+  await expect(alreadySeen).toHaveCount(0)
+  const updatedNames = await checks.evaluateAll((rows) =>
+    rows.map((row) => row.getAttribute('aria-label')),
+  )
+  expect(updatedNames).toHaveLength(originalNames.length)
+  expect(updatedNames[2]).not.toBe(originalNames[2])
+  expect(updatedNames.filter((_, index) => index !== 2)).toEqual(
+    originalNames.filter((_, index) => index !== 2),
+  )
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(watchedCount)
+
+  await page.reload()
+  await expect(alreadySeen).toHaveCount(0)
+  const [nextRequest] = await Promise.all([
+    page.waitForRequest((request) => request.url().endsWith('/api/recommend')),
+    page.getByRole('button', { name: 'Amélie · 이미 본 영화', exact: true }).click(),
+  ])
+  expect(nextRequest.postDataJSON()).toMatchObject({
+    count: 1,
+    excluded: expect.arrayContaining([976893, 194]),
+  })
+  await expect(
+    page.getByRole('button', { name: 'Amélie · 이미 본 영화', exact: true }),
+  ).toHaveCount(0)
+})
