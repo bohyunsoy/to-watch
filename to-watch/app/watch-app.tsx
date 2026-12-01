@@ -729,42 +729,58 @@ export default function WatchApp({ seed }: { seed: State }) {
       return
     }
     setError('')
-    let updated = plan
     try {
       if (apply && plan) {
-        if (pref.goal < count) throw Error('현재 감상한 ' + count + '편보다 낮게 설정할 수 없어요.')
-        const complete = plan.movies.filter((m) => plan.watched[m.id])
-        const pending = plan.movies
-          .filter((m) => !plan.watched[m.id])
-          .slice(0, pref.goal - complete.length)
-        const short = pref.goal - complete.length - pending.length
-        if (short > 0) {
-          busy.current = true
+        const complete = plan.movies.filter((movie) => plan.watched[movie.id])
+        const remaining = pref.goal - complete.length
+        if (remaining < 0)
+          throw Error('현재 감상한 ' + complete.length + '편보다 낮게 설정할 수 없어요.')
+        busy.current = true
+        let pending: Movie[] = []
+        if (remaining > 0) {
           setStage(0)
           const result = await request(
-            short,
-            [...history.map((h) => h.movie.id), ...plan.movies.map((m) => m.id)],
+            remaining,
+            [...history.map(({ movie }) => movie.id), ...plan.movies.map(({ id }) => id)],
             pref,
           )
           if (result.demo !== plan.demo)
-            throw Error('현재 목록과 다른 데이터 모드에서는 영화를 추가할 수 없어요.')
-          pending.push(...result.movies)
+            throw Error(
+              '현재 목록과 추천의 데이터 모드가 달라요. 설정에서 데이터 모드를 먼저 전환해주세요.',
+            )
+          if (!result.movies.length)
+            throw Error(
+              '새 설정에 맞는 교체 후보가 없어요. OTT나 취향 설정을 조정해 다시 시도해주세요.',
+            )
+          pending = result.movies
         }
-        const keeping = new Set([...complete, ...pending].map((m) => m.id))
-        updated = {
+
+        const stored = readState() ?? data
+        const currentPlan = stored.plans[key]
+        if (key !== monthKey() || JSON.stringify(currentPlan) !== JSON.stringify(plan))
+          throw Error('이번 달 목록이 변경됐어요. 최신 목록에서 다시 시도해주세요.')
+        const updated = {
           ...plan,
           goal: pref.goal,
           bonusGoal: Math.max(plan.bonusGoal, pref.goal),
-          movies: [
-            ...plan.movies.filter((m) => keeping.has(m.id)),
-            ...pending.filter((m) => !plan.movies.some((old) => old.id === m.id)),
-          ],
+          movies: [...complete, ...pending],
         }
+        setData({ ...stored, pref, plans: { ...stored.plans, [key]: updated } })
+        setUnavailable([])
+        setSheet(null)
+        setNotice(
+          pending.length < remaining
+            ? '미감상 목록을 갱신했어요. 확인 가능한 영화가 목표보다 ' +
+                (remaining - pending.length) +
+                '편 적어요.'
+            : '이번 달 목록을 새 설정으로 갱신했어요.',
+        )
+        return
       }
-      setData({ ...data, pref, plans: updated ? { ...data.plans, [key]: updated } : data.plans })
+      setData((current) => ({ ...current, pref }))
       setSheet(null)
-      if (updated && online && !updated.demo) {
-        const pending = updated.movies.filter((m) => !updated.watched[m.id])
+      if (plan && online && !plan.demo) {
+        const pending = plan.movies.filter((m) => !plan.watched[m.id])
         const response = await appFetch('/api/availability', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1675,8 +1691,8 @@ export default function WatchApp({ seed }: { seed: State }) {
               <>
                 <h2>Update this month?</h2>
                 <p>
-                  이번 달 목표를 {pref.goal}편으로 변경합니다. 이미 체크한 영화는 유지하고 남은
-                  목록을 조정해요.
+                  이번 달 목표를 {pref.goal}편으로 설정해요. 감상 체크한 영화는 유지하고, 미감상
+                  목록 전체를 새 OTT와 취향 설정으로 다시 추천받아요.
                 </p>
                 {loading}
                 {sheetError}

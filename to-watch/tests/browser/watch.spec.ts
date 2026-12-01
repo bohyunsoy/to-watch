@@ -249,3 +249,67 @@ test('이미 본 영화 replaces only that title and keeps it out of later picks
   await expect(page.getByRole('heading', { name: 'Watch notes' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Undo watched' })).toHaveCount(0)
 })
+
+test('applying settings replaces all pending films and preserves watched entries', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const { initialState } = await import('../../lib/demo.ts')
+  const account = { ...initialState(), started: true, sample: false }
+  const original = Object.values(account.plans)[0]
+  await page.addInitScript((state) => {
+    if (!localStorage.getItem('to-watch-v1'))
+      localStorage.setItem('to-watch-v1', JSON.stringify(state))
+  }, account)
+  await page.goto('/')
+  await navigation(page, 390, 'Settings').click()
+  await page.getByText('Monthly goal', { exact: true }).click()
+  await page.getByRole('button', { name: '4편', exact: true }).click()
+  await page.getByText('Subscriptions', { exact: true }).click()
+  await page.getByRole('button', { name: 'Netflix', exact: true }).click()
+  await page.getByRole('button', { name: 'WATCHA', exact: true }).click()
+  await page.getByText('Genres & tags', { exact: true }).click()
+  for (const genre of ['Drama', 'Romance', 'Animation']) {
+    await page.getByRole('button', { name: genre, exact: true }).click()
+  }
+  await page.getByRole('button', { name: 'Apply to this month' }).click()
+  await page.route(
+    '/api/recommend',
+    (route) =>
+      route.fulfill({
+        contentType: 'application/x-ndjson',
+        body: JSON.stringify({ demo: true, movies: [] }) + '\n',
+      }),
+    { times: 1 },
+  )
+  await page.getByRole('button', { name: 'Confirm change' }).click()
+  await expect(page.getByText(/새 설정에 맞는 교체 후보가 없어요/)).toBeVisible()
+  const snapshot = () => page.evaluate(() => JSON.parse(localStorage.getItem('to-watch-v1')!))
+  expect((await snapshot()).plans[original.key]).toEqual(original)
+
+  const [request] = await Promise.all([
+    page.waitForRequest((r) => r.url().endsWith('/api/recommend')),
+    page.getByRole('button', { name: 'Confirm change' }).click(),
+  ])
+  expect(request.postDataJSON()).toMatchObject({
+    count: 2,
+    pref: { providers: ['MUBI'], genres: ['Animation'], goal: 4 },
+    excluded: expect.arrayContaining(original.movies.map((movie) => movie.id)),
+  })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await navigation(page, 390, 'Watchlist').click()
+  await expect(page.getByRole('checkbox')).toHaveCount(4)
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(2)
+  const updated = (await snapshot()).plans[original.key] as typeof original
+  expect(updated.watched).toEqual(original.watched)
+  expect(updated.bonusGoal).toBe(original.bonusGoal)
+  expect(updated.movies.slice(0, 2)).toEqual(original.movies.slice(0, 2))
+  expect(
+    updated.movies
+      .slice(2)
+      .every(
+        (movie) =>
+          movie.providers.includes('MUBI') && !original.movies.some((old) => old.id === movie.id),
+      ),
+  ).toBe(true)
+})
