@@ -33,6 +33,7 @@ import {
   monthKey,
   previousMonth,
   ranks,
+  watchHistory,
   type Entry,
   type Movie,
   type Plan,
@@ -141,11 +142,20 @@ function Modal({ children, close }: { children: ReactNode; close: () => void }) 
     </motion.dialog>
   )
 }
+function savePastWatch(data: State, movie: Movie): State {
+  if (watchHistory(data).some((record) => record.movie.id === movie.id)) return data
+  return {
+    ...data,
+    pastWatches: { ...data.pastWatches, [movie.id]: { movie, entry: { date: '' } } },
+  }
+}
 function ReviewForm({
   entry,
   movie,
   save,
+  dateOptional = false,
 }: {
+  dateOptional?: boolean
   entry: Entry
   movie: Movie
   save: (entry: Entry) => void
@@ -178,7 +188,7 @@ function ReviewForm({
           감상 날짜{' '}
           <input
             type="date"
-            required
+            required={!dateOptional}
             value={draft.date}
             max={dayKey()}
             onChange={(e) => setDraft({ ...draft, date: e.target.value })}
@@ -273,11 +283,7 @@ export default function WatchApp({ seed }: { seed: State }) {
     next = limits[rank + 1],
     remaining = next === undefined ? 0 : next - xp
   const xpPercent = next === undefined ? 100 : active(xp - limits[rank], next - limits[rank])
-  const history = Object.values(data.plans).flatMap((p) =>
-    p.movies.flatMap((movie) =>
-      p.watched[movie.id] ? [{ movie, rating: p.watched[movie.id].rating }] : [],
-    ),
-  )
+  const history = watchHistory(data).map(({ movie, entry }) => ({ movie, rating: entry.rating }))
   const minutes =
     plan?.movies.reduce((sum, movie) => sum + (plan.watched[movie.id] ? 0 : movie.runtime), 0) ?? 0
   const demo = plan?.demo ?? serverDemo !== false
@@ -485,7 +491,19 @@ export default function WatchApp({ seed }: { seed: State }) {
     setNotice(undo ? '감상 완료를 취소했어요.' : '감상 완료 · +' + (newXP - xp) + ' XP')
     if (newRank > rank) setSheet({ kind: 'promotion', from: rank, to: newRank })
   }
-  function updateReview(movie: Movie, planKey: string, entry: Entry) {
+  function updateReview(movie: Movie, planKey: string | undefined, entry: Entry) {
+    if (!planKey) {
+      setData((current) => {
+        const saved = current.pastWatches?.[movie.id]
+        if (!saved) return current
+        return {
+          ...current,
+          pastWatches: { ...current.pastWatches, [movie.id]: { ...saved, entry } },
+        }
+      })
+      setNotice('감상 기록을 저장했어요.')
+      return
+    }
     const base = data.plans[planKey]
     if (!base?.watched[movie.id]) return
     const plans = {
@@ -587,7 +605,9 @@ export default function WatchApp({ seed }: { seed: State }) {
               !previous.watched[movie.id] && !latest.wish.some((wish) => wish.id === movie.id),
           )
           .map((movie) => movie.id) ?? []
-      const excluded = latest.sample ? [] : [...history.map((h) => h.movie.id), ...skipPrior]
+      const excluded = latest.sample
+        ? Object.keys(latest.pastWatches ?? {}).map(Number)
+        : [...watchHistory(latest).map(({ movie }) => movie.id), ...skipPrior]
       const result = await request(pref.goal, excluded, pref, latest.feedback)
       const persistPlan = () => {
         const stored = readState() ?? latest
@@ -638,7 +658,10 @@ export default function WatchApp({ seed }: { seed: State }) {
     const base = data.plans[planKey]
     if (!base || planKey !== key || base.watched[movie.id]) return
     busy.current = true
-    if (immediate) setReplacingMovieId(movie.id)
+    if (immediate) {
+      setReplacingMovieId(movie.id)
+      setData((current) => savePastWatch(current, movie))
+    }
     setError('')
     setStage(0)
     try {
@@ -654,7 +677,8 @@ export default function WatchApp({ seed }: { seed: State }) {
       if (immediate) replace(movie, result.movies[0], planKey, replacementReason)
       else setAlternates(result.movies)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '교체 후보를 불러오지 못했어요.')
+      const failure = e instanceof Error ? e.message : '교체 후보를 불러오지 못했어요.'
+      setError(immediate ? 'Archive에 감상 기록을 저장했어요. ' + failure : failure)
     } finally {
       busy.current = false
       setReplacingMovieId(null)
@@ -672,9 +696,11 @@ export default function WatchApp({ seed }: { seed: State }) {
         base.movies.some((m) => m.id === choice.id)
       )
         return current
+      const updated =
+        replacementReason === alreadySeenReason ? savePastWatch(current, movie) : current
       return {
-        ...current,
-        feedback: { ...current.feedback, [movie.id]: replacementReason },
+        ...updated,
+        feedback: { ...updated.feedback, [movie.id]: replacementReason },
         plans: {
           ...current.plans,
           [planKey]: { ...base, movies: base.movies.map((m) => (m.id === movie.id ? choice : m)) },
@@ -685,7 +711,7 @@ export default function WatchApp({ seed }: { seed: State }) {
     setSheet(null)
     setNotice(
       replacementReason === alreadySeenReason
-        ? '이미 본 영화를 새로운 영화로 바꿨어요.'
+        ? '감상 기록을 저장하고 새 영화로 바꿨어요.'
         : '이번 달 목록을 업데이트했어요.',
     )
   }
@@ -1667,7 +1693,7 @@ export default function WatchApp({ seed }: { seed: State }) {
                 const { movie } = sheet,
                   planKey = sheet.key,
                   source = planKey ? data.plans[planKey] : undefined,
-                  entry = source?.watched[movie.id]
+                  entry = planKey ? source?.watched[movie.id] : data.pastWatches?.[movie.id]?.entry
                 if (sheet.kind === 'menu')
                   return (
                     <>
@@ -1857,9 +1883,10 @@ export default function WatchApp({ seed }: { seed: State }) {
                           : 'Add to wishlist'}
                       </button>
                     </div>
-                    {entry && planKey && (
+                    {entry && (
                       <ReviewForm
-                        key={planKey + movie.id}
+                        key={(planKey ?? 'past') + movie.id}
+                        dateOptional={!planKey}
                         entry={entry}
                         movie={movie}
                         save={(entry) => updateReview(movie, planKey, entry)}

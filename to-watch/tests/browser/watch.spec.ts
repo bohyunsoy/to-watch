@@ -212,6 +212,9 @@ test('이미 본 영화 replaces only that title and keeps it out of later picks
   await alreadySeen.click()
   await expect(page.getByText('교체할 수 있는 영화가 없어요.')).toBeVisible()
   await expect(alreadySeen).toBeEnabled()
+  await navigation(page, 320, 'Archive').click()
+  await expect(page.locator('.poster-tile').filter({ hasText: 'Perfect Days' })).toHaveCount(1)
+  await navigation(page, 320, 'Watchlist').click()
 
   await alreadySeen.click()
   await expect(alreadySeen).toHaveCount(0)
@@ -238,4 +241,11 @@ test('이미 본 영화 replaces only that title and keeps it out of later picks
   await expect(
     page.getByRole('button', { name: 'Amélie · 이미 본 영화', exact: true }),
   ).toHaveCount(0)
+  await navigation(page, 320, 'Archive').click()
+  const saved = page.locator('.poster-tile').filter({ hasText: 'Perfect Days' })
+  await expect(saved).toHaveCount(1)
+  await expect(page.locator('.poster-tile').filter({ hasText: 'Amélie' })).toHaveCount(1)
+  await saved.click()
+  await expect(page.getByRole('heading', { name: 'Watch notes' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Undo watched' })).toHaveCount(0)
 })

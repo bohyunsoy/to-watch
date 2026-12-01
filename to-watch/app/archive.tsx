@@ -3,7 +3,16 @@
 import { appFetch } from '../lib/transport'
 import { useState } from 'react'
 import { Film, Search, Plus, Star, X } from 'lucide-react'
-import { ledger, level, ranks, type Movie, type Entry, type Plan, type State } from '../lib/model'
+import {
+  ledger,
+  level,
+  ranks,
+  watchHistory,
+  type Movie,
+  type Entry,
+  type Plan,
+  type State,
+} from '../lib/model'
 import { Poster } from './visuals'
 
 export function Archive({
@@ -24,13 +33,7 @@ export function Archive({
     [query, setQuery] = useState(''),
     [results, setResults] = useState<Movie[]>([]),
     [message, setMessage] = useState('')
-  const history = Object.values(data.plans)
-    .flatMap((plan) =>
-      plan.movies.flatMap((movie) =>
-        plan.watched[movie.id] ? [{ movie, entry: plan.watched[movie.id], key: plan.key }] : [],
-      ),
-    )
-    .sort((a, b) => b.entry.date.localeCompare(a.entry.date))
+  const history = watchHistory(data).sort((a, b) => b.entry.date.localeCompare(a.entry.date))
   const fields = ['연도', '월', '장르', '제작 국가', '감독', 'OTT', '별점']
   function values(movie: Movie, entry: Entry) {
     return [
@@ -131,7 +134,7 @@ export function Archive({
               {visible.map(({ movie, entry, key }) => (
                 <button
                   className="poster-tile"
-                  key={key + movie.id}
+                  key={(key ?? 'past') + movie.id}
                   onClick={() => open(movie, key)}
                 >
                   <Poster movie={movie} />
@@ -142,7 +145,7 @@ export function Archive({
                         <Star size={12} fill="currentColor" /> {entry.rating}
                       </>
                     ) : (
-                      entry.date
+                      entry.date || '이미 본 영화'
                     )}
                   </small>
                 </button>

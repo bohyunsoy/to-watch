@@ -1,7 +1,14 @@
 import { timingSafeEqual } from 'node:crypto'
 import { adapter, candidates, live, select, validInput } from '../../../lib/server'
 import { adminClient, push, pushConfig } from '../../../lib/push'
-import { dayKey, monthKey, previousMonth, type Movie, type State } from '../../../lib/model'
+import {
+  dayKey,
+  monthKey,
+  previousMonth,
+  watchHistory,
+  type Movie,
+  type State,
+} from '../../../lib/model'
 export const maxDuration = 60
 export const dynamic = 'force-dynamic'
 const same = (a: string, b: string) =>
@@ -35,11 +42,10 @@ export async function GET(request: Request) {
     let generated = false
     const original = current
     if (!current && state.pref.background && live()) {
-      const history = Object.values(state.plans).flatMap((plan) =>
-        plan.movies.flatMap((movie) =>
-          plan.watched[movie.id] ? [{ movie, rating: plan.watched[movie.id].rating }] : [],
-        ),
-      )
+      const history = watchHistory(state).map(({ movie, entry }) => ({
+        movie,
+        rating: entry.rating,
+      }))
       const prior = state.plans[previousMonth(key)]
       const skipPrior =
         prior?.movies

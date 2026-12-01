@@ -114,8 +114,21 @@ export type State = {
   plans: Record<string, Plan>
   wish: Movie[]
   feedback: Record<number, string>
+  pastWatches?: Record<number, { movie: Movie; entry: Entry }>
   started: boolean
   sample?: boolean
+}
+export function watchHistory(data: State): { movie: Movie; entry: Entry; key?: string }[] {
+  const planned = Object.values(data.plans).flatMap((plan) =>
+    plan.movies.flatMap((movie) =>
+      plan.watched[movie.id] ? [{ movie, entry: plan.watched[movie.id], key: plan.key }] : [],
+    ),
+  )
+  const plannedIds = new Set(planned.map(({ movie }) => movie.id))
+  return [
+    ...planned,
+    ...Object.values(data.pastWatches ?? {}).filter(({ movie }) => !plannedIds.has(movie.id)),
+  ]
 }
 export const defaults: Pref = {
   goal: 8,
