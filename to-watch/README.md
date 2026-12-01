@@ -1,4 +1,4 @@
-# to watch
+# Too Watch
 
 **Make watching a habit.** 구독 중인 OTT와 취향을 바탕으로 매달 볼 영화를 고르고, 감상한 만큼 캐릭터와 개인 영화 기록을 키우는 모바일 우선 PWA입니다.
 

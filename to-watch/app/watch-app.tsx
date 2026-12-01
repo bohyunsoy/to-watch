@@ -888,13 +888,13 @@ export default function WatchApp({ seed }: { seed: State }) {
         <div className="topbar-inner">
           <button
             className="wordmark"
-            aria-label="to watch 홈"
+            aria-label="Too Watch 홈"
             onClick={() => changeTab('Watchlist')}
           >
             <span className="brand-icon">
               <Clapperboard size={17} strokeWidth={2} />
             </span>
-            to watch<span>.</span>
+            Too Watch<span>.</span>
           </button>
           <nav className="desktop-nav" aria-label="주 메뉴">
             {tabs.map(([name]) => (
@@ -943,7 +943,7 @@ export default function WatchApp({ seed }: { seed: State }) {
             {onboard === 0 ? (
               <div className="welcome">
                 <Character />
-                <h1>to watch.</h1>
+                <h1>Too Watch.</h1>
                 <h3>Make watching a habit.</h3>
                 <p>매달 새로운 영화를 만나고, 한 편씩 감상하며 성장하세요.</p>
               </div>
@@ -1528,7 +1528,7 @@ export default function WatchApp({ seed }: { seed: State }) {
       </main>
       <footer className="footer">
         <span>
-          to watch. <span>Make watching a habit.</span>
+          Too Watch. <span>Make watching a habit.</span>
         </span>
         <span>
           Movie data by{' '}

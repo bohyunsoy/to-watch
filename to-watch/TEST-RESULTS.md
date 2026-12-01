@@ -1,4 +1,4 @@
-# to watch 검증 결과
+# Too Watch 검증 결과
 
 검증 환경은 Node.js 24, Next.js 15.5.29, Linux Chromium입니다.
 

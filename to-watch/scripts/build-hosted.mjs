@@ -30,7 +30,7 @@ await writeFile('dist/index.html', `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <meta name="description" content="매달 새로운 영화를 만나고, 한 편씩 감상하며 성장하세요.">
-<title>to watch — Make watching a habit.</title>
+<title>Too Watch — Make watching a habit.</title>
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <link rel="manifest" href="/manifest.webmanifest">

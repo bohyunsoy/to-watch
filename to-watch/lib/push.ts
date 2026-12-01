@@ -41,7 +41,7 @@ export function adminClient() {
 export async function push(subscription: PushSubscription, body: string, tag: string) {
   const vapidDetails = pushConfig()
   if (!vapidDetails || !validSubscription(subscription)) return
-  await sendNotification(subscription, JSON.stringify({ title: 'to watch', body, tag }), {
+  await sendNotification(subscription, JSON.stringify({ title: 'Too Watch', body, tag }), {
     TTL: 86400,
     timeout: 5000,
     vapidDetails,
